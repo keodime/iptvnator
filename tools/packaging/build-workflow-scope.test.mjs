@@ -501,6 +501,42 @@ test('CI and E2E workflows abort a stalled git fetch so checkout can retry', () 
     }
 });
 
+test('PR E2E starts after fast gates independently of the unchanged Lint gate', () => {
+    const ci = parse(fs.readFileSync(
+        new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'
+    ));
+    const e2e = ci.jobs['pr-e2e'];
+    assert.equal(e2e.needs, 'fast-gates');
+    assert.match(e2e.if, /!cancelled\(\)/);
+    assert.match(e2e.if, /github\.event_name == 'pull_request'/);
+    assert.match(e2e.if, /needs\.fast-gates\.result == 'success'/);
+    assert.match(e2e.if, /needs\.fast-gates\.outputs\.e2e == 'true'/);
+    assert.doesNotMatch(e2e.if, /lint|initial-bytes-ratchet/);
+    assert.equal(ci.jobs.lint.name, 'Lint');
+    assert.ok(ci.jobs.lint.steps.some(({ run }) => run === 'pnpm run typecheck:ci'));
+    assert.ok(ci.jobs.lint.steps.some(({ name }) => name === 'Lint affected projects (PR)'));
+});
+
+test('Web E2E duration weights cover the same three shards and leave PWA unsharded', () => {
+    const { jobs } = parse(fs.readFileSync(
+        new URL('../../.github/workflows/e2e-tests.yaml', import.meta.url), 'utf8'
+    ));
+    const job = jobs['web-e2e-tests'];
+    assert.deepEqual(job.strategy.matrix.shard, [1, 2, 3]);
+    const step = job.steps.find(({ name }) => name === 'Run Web E2E Tests');
+    const weights = step.env.PWTEST_SHARD_WEIGHTS.split(':').map(Number);
+    assert.equal(weights.length, job.strategy.matrix.shard.length);
+    assert.ok(weights.every((weight) => Number.isFinite(weight) && weight > 0));
+    assert.match(step.run, /--project=chromium --workers=2 --shard=\$\{\{ matrix\.shard \}\}\/3/);
+    assert.equal(job.env.PWTEST_SHARD_WEIGHTS, undefined);
+    for (const other of job.steps.filter(candidate => candidate !== step)) {
+        assert.equal(other.env?.PWTEST_SHARD_WEIGHTS, undefined);
+    }
+    const pwa = job.steps.find(({ name }) => name === 'Run production PWA update recovery');
+    assert.equal(pwa.if, 'matrix.shard == 1');
+    assert.doesNotMatch(pwa.run, /--shard/);
+});
+
 test('both unit lanes retain scope and the original required aggregate fails closed', () => {
     const ci = parse(
         fs.readFileSync(
@@ -606,7 +642,6 @@ test(
             'unit-auxiliary',
             'initial-bytes-ratchet',
             'performance-journeys',
-            'pr-e2e',
         ]) {
             assert.deepEqual(ci.jobs[id].needs, ['fast-gates', 'lint'], id);
             assert.match(ci.jobs[id].if, /!cancelled\(\)/);
@@ -616,15 +651,7 @@ test(
             );
             assert.match(ci.jobs[id].if, /needs\.lint\.result == 'success'/);
         }
-        assert.doesNotMatch(
-            ci.jobs['pr-e2e'].if,
-            /initial-bytes-ratchet/,
-            'PR E2E starts after fast gates and lint without waiting on initial-bytes-ratchet'
-        );
-        assert.match(
-            ci.jobs['pr-e2e'].if,
-            /needs\.fast-gates\.outputs\.e2e == 'true'/
-        );
+
         assert.match(
             ci.jobs['performance-journeys'].if,
             /needs\.fast-gates\.outputs\.run == 'true'/

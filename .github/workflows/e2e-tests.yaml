@@ -508,6 +508,15 @@ jobs:
               run: pnpm nx run web-e2e:e2e -- --project=chromium --workers=2 --shard=${{ matrix.shard }}/3 --max-failures=${{ github.event_name == 'pull_request' && '3' || '0' }}
               env:
                   CI: true
+                  # The three equal-count shards are not equal-duration. Fit
+                  # on seven successful runs (21 Playwright JSON reports),
+                  # including the separate PWA recovery on shard 1. At
+                  # Playwright 1.66.0, --list verifies 494/494 discovered tests
+                  # exactly once (490 active, 4 already skipped). No workers,
+                  # test filters, retry policy or runner slots are added.
+                  # Same internal variable as the Electron shards: a release
+                  # that drops it restores equal shares, never omits tests.
+                  PWTEST_SHARD_WEIGHTS: '124:223:143'
 
             # Production PWA update recovery runs its own standalone config and
             # does not shard; run it once on shard 1 and keep its unsharded
