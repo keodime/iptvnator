@@ -4,6 +4,9 @@ import {
     planPair,
     verifyExperimentSuites,
     verifyExperimentProvenance,
+    verifyDiscoveryPartition,
+    verifyPilotPair,
+    verifyPilotProvenance,
     weights,
 } from './e2e-parallel-experiment.mjs';
 
@@ -172,4 +175,79 @@ test('provenance requires all exact successful pairs from one head and run', () 
         mutate(r);
         assert.throws(() => verifyExperimentProvenance(r, expectedHead));
     }
+});
+
+test('pilot verifies the complete discovery partition but only claims selected pair execution', () => {
+    const f = fixture();
+    assert.equal(verifyDiscoveryPartition(f.discovery, f.experiment), 16);
+    const selected = f.experiment.slice(2, 4);
+    assert.equal(
+        verifyPilotPair(f.experiment, selected, structuredClone(selected), 2),
+        4
+    );
+    const damaged = structuredClone(f.experiment);
+    damaged[0].report.suites[0].specs[0].tests[0].expectedStatus = 'skipped';
+    assert.throws(
+        () => verifyDiscoveryPartition(f.discovery, damaged),
+        /Discovery partition/
+    );
+    assert.throws(
+        () =>
+            verifyPilotPair(
+                f.experiment,
+                selected,
+                [selected[0], selected[0]],
+                2
+            ),
+        /matching subshards/
+    );
+    assert.throws(
+        () =>
+            verifyPilotPair(
+                f.experiment,
+                selected,
+                f.experiment.slice(4, 6),
+                2
+            ),
+        /matching subshards/
+    );
+    const extraRetry = structuredClone(selected);
+    extraRetry[0].report.suites[0].specs[0].tests[0].results.unshift({
+        status: 'failed',
+    });
+    assert.throws(
+        () => verifyPilotPair(f.experiment, selected, extraRetry, 2),
+        /increased retries/
+    );
+});
+
+test('pilot modes must be exact-head same-run successful pair provenance', () => {
+    const serial = {
+        ...records()[1],
+        mode: 'serial',
+        elapsedMs: 1000,
+        runAttempt: '1',
+    };
+    const parallel = {
+        ...records()[1],
+        mode: 'parallel',
+        elapsedMs: 600,
+        runAttempt: '1',
+    };
+    verifyPilotProvenance(serial, parallel, expectedHead, 2);
+    for (const bad of [
+        { ...parallel, mode: 'serial' },
+        { ...parallel, runId: 'other' },
+        { ...parallel, runAttempt: '2' },
+        { ...parallel, elapsedMs: 0 },
+        { ...parallel, head: 'b'.repeat(40) },
+        { ...parallel, pair: 1 },
+        {
+            ...parallel,
+            results: [{ shard: 3, code: 1, signal: null }, parallel.results[1]],
+        },
+    ])
+        assert.throws(() =>
+            verifyPilotProvenance(serial, bad, expectedHead, 2)
+        );
 });

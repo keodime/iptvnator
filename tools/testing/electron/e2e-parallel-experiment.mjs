@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -7,7 +8,8 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism, freemem, totalmem } from 'node:os';
+import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -122,7 +124,14 @@ function testMap(reports) {
 export function verifyExperimentSuites(baseline, experiment, discovery) {
     checkReports(baseline, 4);
     checkReports(experiment, 8);
-    const expected = testMap([{ report: discovery }]);
+    return verifySameOutcomes(
+        baseline,
+        experiment,
+        testMap([{ report: discovery }])
+    );
+}
+
+function verifySameOutcomes(baseline, experiment, expected) {
     const before = testMap(baseline);
     const after = testMap(experiment);
     if (before.size !== expected.size || after.size !== expected.size) {
@@ -154,6 +163,67 @@ export function verifyExperimentSuites(baseline, experiment, discovery) {
         }
     }
     return expected.size;
+}
+
+export function verifyDiscoveryPartition(discovery, shards) {
+    checkReports(shards, 8);
+    const expected = testMap([{ report: discovery }]);
+    const discovered = testMap(shards);
+    if (expected.size !== discovered.size)
+        throw new Error('Discovery partition count mismatch');
+    for (const [key, test] of expected) {
+        if (discovered.get(key)?.expectedStatus !== test.expectedStatus) {
+            throw new Error(`Discovery partition omitted or changed ${key}`);
+        }
+    }
+    return expected.size;
+}
+
+export function verifyPilotPair(discoveryShards, serial, parallel, pair) {
+    const wanted = [2 * pair - 1, 2 * pair];
+    const selected = discoveryShards.filter(({ shard }) =>
+        wanted.includes(shard?.current)
+    );
+    for (const reports of [selected, serial, parallel]) {
+        const actual = reports
+            .map(({ shard }) => (shard?.total === 8 ? shard.current : 0))
+            .sort((a, b) => a - b);
+        if (actual.length !== 2 || actual.some((n, i) => n !== wanted[i])) {
+            throw new Error(
+                'Pilot must contain exactly its two matching subshards'
+            );
+        }
+    }
+    return wanted.reduce(
+        (count, shard) =>
+            count +
+            verifySameOutcomes(
+                serial.filter((entry) => entry.shard.current === shard),
+                parallel.filter((entry) => entry.shard.current === shard),
+                testMap(
+                    selected.filter((entry) => entry.shard.current === shard)
+                )
+            ),
+        0
+    );
+}
+
+async function assertLaneReleased(lane) {
+    for (const port of [lane.env.MOCK_PORT, lane.env.XTREAM_MOCK_PORT]) {
+        const probe = createServer();
+        await new Promise((done, fail) => {
+            probe.once('error', fail);
+            probe.listen(Number(port), '127.0.0.1', () =>
+                probe.close((error) => (error ? fail(error) : done()))
+            );
+        });
+    }
+    if (
+        existsSync(`/tmp/.X${lane.display}-lock`) ||
+        existsSync(`/tmp/.X11-unix/X${lane.display}`)
+    ) {
+        throw new Error(`Display ${lane.display} is already occupied`);
+    }
 }
 
 function prepareLane(lane) {
@@ -215,6 +285,9 @@ async function run() {
         process.env.GITHUB_ACTIONS !== 'true' ||
         process.env.CI !== 'true' ||
         process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
+        process.env.GITHUB_REPOSITORY !== 'keodime/iptvnator' ||
+        process.env.GITHUB_REF !==
+            'refs/heads/experiment/ci-electron-pair-linux-dec27' ||
         process.env.IPTVNATOR_EXPERIMENTAL_E2E !== '1' ||
         !process.env.RUNNER_TEMP
     ) {
@@ -228,6 +301,9 @@ async function run() {
         );
     }
     const pair = Number(process.argv[2]);
+    const mode = process.argv[3] ?? 'parallel';
+    if (!['serial', 'parallel'].includes(mode))
+        throw new Error('Invalid qualification mode');
     const workspace = process.cwd();
     const head = execFileSync('git', ['rev-parse', 'HEAD'], {
         cwd: workspace,
@@ -239,6 +315,7 @@ async function run() {
         workspace,
         'dist',
         'electron-e2e-experiment',
+        mode,
         `pair-${pair}`
     );
     if (!Number.isInteger(pair) || pair < 1 || pair > 4)
@@ -251,6 +328,7 @@ async function run() {
     const lanes = planPair(pair, root, privateRoot, process.env);
     const cli = require.resolve('@playwright/test/cli');
     lanes.forEach(prepareLane);
+    await Promise.all(lanes.map(assertLaneReleased));
     const children = new Set();
     let cancelled = false;
     let killTimer;
@@ -274,10 +352,32 @@ async function run() {
     process.on('SIGINT', cancel);
     process.on('SIGTERM', cancel);
     const started = Date.now();
+    let minFreeMemoryBytes = freemem();
+    const memorySample = setInterval(() => {
+        minFreeMemoryBytes = Math.min(minFreeMemoryBytes, freemem());
+    }, 1000);
     try {
-        const results = await Promise.allSettled(
-            lanes.map(async (lane) => launch(lane, cli, workspace, children))
-        );
+        const results = [];
+        if (mode === 'serial') {
+            for (const lane of lanes) {
+                if (cancelled) break;
+                results.push(
+                    ...(await Promise.allSettled([
+                        launch(lane, cli, workspace, children),
+                    ]))
+                );
+                await assertLaneReleased(lane);
+            }
+        } else {
+            results.push(
+                ...(await Promise.allSettled(
+                    lanes.map(async (lane) =>
+                        launch(lane, cli, workspace, children)
+                    )
+                ))
+            );
+            await Promise.all(lanes.map(assertLaneReleased));
+        }
         const outcomes = results.map((result, index) =>
             result.status === 'fulfilled'
                 ? result.value
@@ -295,10 +395,13 @@ async function run() {
                     schema: 1,
                     head: process.env.GITHUB_SHA,
                     runId: process.env.GITHUB_RUN_ID,
+                    runAttempt: process.env.GITHUB_RUN_ATTEMPT,
                     pair,
+                    mode,
                     weights,
                     cpus: availableParallelism(),
                     memoryBytes: totalmem(),
+                    minFreeMemoryBytes,
                     elapsedMs: Date.now() - started,
                     results: outcomes,
                     cancelled,
@@ -309,10 +412,12 @@ async function run() {
         );
         if (
             cancelled ||
+            outcomes.length !== 2 ||
             outcomes.some(({ code, signal }) => code !== 0 || signal)
         )
             process.exitCode = 1;
     } finally {
+        clearInterval(memorySample);
         clearTimeout(killTimer);
         process.removeListener('SIGINT', cancel);
         process.removeListener('SIGTERM', cancel);
@@ -364,6 +469,81 @@ function provenanceFiles(root) {
     });
 }
 
+export function verifyPilotProvenance(serial, parallel, head, pair) {
+    for (const [record, mode] of [
+        [serial, 'serial'],
+        [parallel, 'parallel'],
+    ]) {
+        if (
+            record.schema !== 1 ||
+            record.head !== head ||
+            !/^[a-f0-9]{40}$/.test(head) ||
+            record.mode !== mode ||
+            record.pair !== pair ||
+            record.weights !== weights ||
+            record.cancelled !== false ||
+            typeof record.runId !== 'string' ||
+            !record.runId ||
+            !Number.isFinite(record.elapsedMs) ||
+            record.elapsedMs <= 0 ||
+            record.results?.length !== 2 ||
+            record.results.some(
+                ({ code, signal }, i) =>
+                    code !== 0 ||
+                    signal ||
+                    record.results[i].shard !== 2 * pair - 1 + i
+            )
+        ) {
+            throw new Error('Invalid, wrong-head or failed pilot provenance');
+        }
+    }
+    if (
+        serial.runId !== parallel.runId ||
+        serial.runAttempt !== parallel.runAttempt ||
+        !serial.runAttempt
+    )
+        throw new Error('Mixed pilot runs or attempts');
+}
+
+function verifyDiscoveryFiles(root) {
+    const reports = loadPlaywrightReports(
+        findPlaywrightJsonReports(join(root, 'discovery'))
+    );
+    const whole = verifyDiscoveryPartition(
+        JSON.parse(readFileSync(join(root, 'discovery-all.json'), 'utf8')),
+        reports
+    );
+    console.log(
+        `Verified exact ${process.platform} discovery partition: ${whole} tests in 8 shards`
+    );
+}
+
+function verifyPilotFiles(root, head, pairArg) {
+    const pair = Number(pairArg);
+    if (pair !== 2) throw new Error('Only the designated pair 2 is permitted');
+    const read = (p) => JSON.parse(readFileSync(p, 'utf8'));
+    const reports = (p) => loadPlaywrightReports(findPlaywrightJsonReports(p));
+    const discovery = reports(join(root, 'discovery'));
+    const whole = verifyDiscoveryPartition(
+        read(join(root, 'discovery-all.json')),
+        discovery
+    );
+    const base = join(root, 'serial', `pair-${pair}`);
+    const concurrent = join(root, 'parallel', `pair-${pair}`);
+    const serial = read(join(base, 'experiment-provenance.json'));
+    const parallel = read(join(concurrent, 'experiment-provenance.json'));
+    verifyPilotProvenance(serial, parallel, head, pair);
+    const count = verifyPilotPair(
+        discovery,
+        reports(base),
+        reports(concurrent),
+        pair
+    );
+    console.log(
+        `PILOT ONLY: ${whole} exact discovery identities partitioned; ${count} pair tests executed identically; serial ${serial.elapsedMs}ms, concurrent ${parallel.elapsedMs}ms, ratio ${(parallel.elapsedMs / serial.elapsedMs).toFixed(3)}`
+    );
+}
+
 function verifyFromFiles(baseline, experiment, discovery, expectedHead) {
     if (![baseline, experiment, discovery, expectedHead].every(Boolean))
         throw new Error(
@@ -393,7 +573,11 @@ if (
         .then(() =>
             process.argv[2] === '--verify'
                 ? verifyFromFiles(...process.argv.slice(3))
-                : run()
+                : process.argv[2] === '--verify-discovery'
+                  ? verifyDiscoveryFiles(process.argv[3])
+                  : process.argv[2] === '--verify-pilot'
+                    ? verifyPilotFiles(...process.argv.slice(3))
+                    : run()
         )
         .catch((error) => {
             console.error(error.message);
