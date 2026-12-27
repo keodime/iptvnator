@@ -77,14 +77,21 @@ measurement or billing promise. If the runner saturates, there may be no saving.
   remove an inherited `PORT` (it takes precedence over these aliases). Ensure
   both health checks reach their own processes and both reset only their own
   synthetic server. Audit every fixed or generated URL. One real issue to fix
-  first is `apps/xtream-mock-server/src/app/handlers/get-account-info.handler.ts`:
-  the response advertises `localhost:3211` even when the mock is relocated.
+  first was `apps/xtream-mock-server/src/app/handlers/get-account-info.handler.ts`:
+  the response advertised `localhost:3211` even when relocated. The experimental
+  candidate now derives the advertised port from the bound request socket, not
+  the Host header, and includes a two-listener real HTTP regression. A local
+  synthetic check also launched two real Stalker mock processes on distinct
+  ephemeral loopback ports: authenticating the same mock MAC in both and
+  globally resetting A preserved B's authenticated status while A required
+  reauthentication. This is mock-state proof, not full Electron isolation.
 - Use distinct Xvfb displays, independent Xauthority/session bus, `HOME`, XDG
   and `TMPDIR` roots, and distinct local Electron data directories. Window focus
   and single-instance tests must not interfere; no shared clipboard/session or
   desktop. Audit fixed tmp paths, notably the source cleanup screenshots in
   `sources.e2e.ts`. Move those into `testInfo.outputPath()` or prove no shared
-  mutable resource; preserve the screenshot assertions/artifacts. Never reuse a
+  mutable resource; preserve the screenshot assertions/artifacts. The candidate
+  now uses `test.info().outputPath()` for both source-cleanup screenshots. Never reuse a
   running real Electron instance, production server, user profile, or browser.
 - Reuse the same immutable exact-SHA build bundle and lockfile install on a
   runner. Give each child its own Playwright `--output` path,
@@ -117,3 +124,43 @@ measurement or billing promise. If the runner saturates, there may be no saving.
 This experiment is deliberately **not activated**: exact partition discovery and
 historical modeling are verified, but no real Linux concurrent Electron run
 has yet certified CPU headroom, resource isolation, failure budget, or stability.
+
+## Local experimental implementation
+
+`tools/testing/electron/e2e-parallel-experiment.mjs` is an opt-in harness, not
+called from any workflow. It refuses Windows, ordinary PR runs, non-GitHub
+runners, insufficient CPU/RAM and missing exact runner SHA/run identity. In a
+separately approved manual Linux CI experiment, after exact-SHA asset build and
+runtime installation, invoke one of the four pairs per existing runner job:
+
+```sh
+IPTVNATOR_EXPERIMENTAL_E2E=1 node tools/testing/electron/e2e-parallel-experiment.mjs "$PAIR"
+```
+
+The experimental run requires `GITHUB_EVENT_NAME=workflow_dispatch`, and uses
+unlimited failure budget for complete qualification (not a change to the PR
+failure budget). It assigns independent mock port pairs, temporary/XDG/HOME
+roots, DBus/Xvfb sessions and output paths. Both child exit statuses and
+`/usr/bin/time -v` samples are retained with host CPU/memory facts. Each pair
+writes `dist/electron-e2e-experiment/pair-N/experiment-provenance.json` and
+per-child results/HTML/artifacts, no new cache or normal artifact path. Cancellation
+signals target the two owned process groups; Linux execution/cleanup still
+needs actual qualification. `/usr/bin/time -v` peak RSS is a per-command measure,
+not aggregate concurrent allocation; capture process-tree RSS separately during
+qualification.
+
+After separately verifying the exact-SHA original four-shard baseline's artifact
+provenance and collecting all four experiment pair directories from one run,
+compare them with that same Linux checkout's unsharded discovery JSON:
+
+```sh
+node tools/testing/electron/e2e-parallel-experiment.mjs --verify \
+  baseline-artifacts experiment-artifacts linux-discovery.json "$EXACT_HEAD_SHA"
+```
+
+The verifier rejects absent/duplicate/mixed shard totals, IDs, expected skip
+status changes, failed outcomes, increased retries and incomplete/mixed/wrong-SHA
+experiment pair provenance. It does not certify the baseline SHA by itself;
+confirm its original run's GitHub metadata before comparison. The existing
+semantic summary tool should also run on the same eight reports. No activation
+is implied by passing the synthetic tests or the Windows discovery comparison.
