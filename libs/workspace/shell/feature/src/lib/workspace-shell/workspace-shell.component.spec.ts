@@ -122,6 +122,10 @@ class MockWorkspaceShellContextSidebarComponent {
 })
 class MockExternalPlaybackDockComponent {
     readonly session = input<unknown>(null);
+    readonly showPreviousAction = input(false);
+    readonly previousClicked = output<void>();
+    readonly showNextAction = input(false);
+    readonly nextClicked = output<void>();
     readonly closeClicked = output<void>();
     readonly dismissClicked = output<void>();
 }
@@ -207,6 +211,10 @@ class MockWorkspaceShellFacade {
     readonly currentContext = signal<WorkspacePortalContext | null>(null);
     readonly showExternalPlaybackBar = signal(true);
     readonly externalPlaybackSession = signal({ id: 'session-1' });
+    readonly canRequestExternalPrevious = signal(false);
+    requestExternalPrevious = jest.fn();
+    readonly canRequestExternalNext = signal(false);
+    requestExternalNext = jest.fn();
     readonly showXtreamImportOverlay = signal(false);
     readonly catalogSyncView = signal<unknown>(null);
     runCatalogSyncAction = jest.fn();
