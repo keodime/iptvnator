@@ -129,6 +129,7 @@ test('Home never revives older unfinished known episode after later remote compl
         data: projectServerActivity(data, snapshot),
         home: [],
         favoriteItems: () => [],
+        favoritesSync: { projectionEntries: [] },
         activitySync: {
             snapshot,
             previewResumes: activityResumePreviews(data, snapshot),
