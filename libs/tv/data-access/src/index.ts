@@ -161,6 +161,15 @@ export {
     FRESH_STATE_LIMIT,
 } from './db8-server-state-store';
 export {
+    nativePersonalOutboxStore,
+    PERSONAL_OUTBOX_KEY,
+    PERSONAL_OUTBOX_LIMIT,
+} from './db8-personal-outbox-store';
+export {
+    createNativeFavoriteView,
+    NativeFavoriteView,
+} from './native-favorite-view';
+export {
     createFreshStateDatabase,
     freshClientStateDatabase,
 } from './fresh-client-state-db';
@@ -210,3 +219,5 @@ export {
 } from './activity-resume-preview';
 
 export * from './server-profile-sync';
+
+export { receivePersonalState } from './personal-state-receive';

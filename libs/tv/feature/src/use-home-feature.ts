@@ -58,6 +58,11 @@ export function useHomeFeature(
             tv.data.positions,
             tv.data.sources,
             lists,
+            tv.data.activeId,
+            tv.home,
+            tv.data.favorites,
+            tv.favoritesSync.projectionEntries,
+            tv.data.favoritesMode,
             revision,
         ]
     );
