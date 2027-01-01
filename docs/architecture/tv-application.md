@@ -741,6 +741,17 @@ and a narrowly configured gateway to an existing PWA library without touching it
 service or database. The existing server remains authoritative; the gateway does not
 create a second shared database. Electron still does not activate server storage.
 
+The separate Server Client package offers a device-level, explicit choice to
+synchronize personal viewing data for all authorized profiles, or keep it on
+the TV. A pending choice does not authorize personal data: the existing
+paired owner, exact server instance, and favorites/activity/history capabilities
+must first be verified. Each profile initializes its own consent generation
+only after normal verified selection (including the existing PIN check).
+Local favorites, progress and history are not uploaded automatically. Per-profile
+local-only or read-only overrides survive subsequent selection and matching
+owner refresh. Revocation or identity/capability change retires the old
+projection before new state can be published; no inactive partition is initialized.
+
 ## Shared profile discovery (transport foundation)
 
 The TV's server-library client understands the existing `profiles-v1` capability
@@ -1041,6 +1052,16 @@ For rollback set `iptvnator.tv.disableLibraryReadOptimizations` to `1` in
 local storage and reload the TV app. This restores per-request source checks,
 the original provider route and view-local artwork. Remove the setting and
 reload to re-enable these optimizations.
+
+The compact Continue Watching lane is an optional display-only selected-profile
+read. It verifies the identity/capability, exact scope, linked source and strong
+source ETag before reading the first visible page. Local pending and newer reset
+decisions still win, and the normal full activity refresh stays authoritative.
+The rail renders only the current viewport and requests later pages at its edge;
+canonical episode and parent artwork metadata are resolved only as demanded.
+The library-read rollback setting disables the compact lane and restores eager
+episode resolution. Server versions without the capability retain full activity
+sync. This is not pre-profile fetching or a persistent cache.
 
 ## Optional shared favorites
 
