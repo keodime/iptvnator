@@ -73,7 +73,8 @@ export function TvApp({
                                     Retry reading saved data
                                 </button>
                             </>
-                        ) : session.startupLocked ? (
+                        ) : session.startupLocked &&
+                          !session.prefetchPreparing ? (
                             <button
                                 data-focus="profile:open"
                                 onClick={session.openPicker}
@@ -99,7 +100,7 @@ export function TvApp({
                         session.reauthorize(recovery, next, signal)
                     }
                 />
-            ) : session.pickerOpen ? (
+            ) : session.pickerOpen && !session.prefetchPreparing ? (
                 <ProfilePicker
                     session={session}
                     recover={

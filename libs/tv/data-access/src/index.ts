@@ -221,3 +221,18 @@ export {
 export * from './server-profile-sync';
 
 export { receivePersonalState } from './personal-state-receive';
+
+export {
+    ResumeSourceWarmup,
+    warmableResumeSource,
+} from './resume-source-warmup';
+
+export {
+    chooseResumePrefetch,
+    validResumePrefetchGrant,
+} from './resume-prefetch-grant';
+export type { ResumePrefetchEligibility } from './resume-prefetch-eligibility';
+export {
+    ResumePrefetch,
+    type ResumePrefetchContext,
+} from './resume-prefetch-transport';
