@@ -30,9 +30,11 @@ function client(start: UserData) {
 
 export function useFavoritesSync(
     user: ReturnType<typeof useUserData>,
-    playing: boolean
+    playing: boolean,
+    automaticReady = true
 ) {
-    const { data, storageReady: ready, update } = user;
+    const { data, update } = user;
+    const ready = user.storageReady && automaticReady;
     const favoriteView = useNativeFavoriteView(user);
     const getData = favoriteView.current;
     const [busy, setBusy] = useState(false);
@@ -262,9 +264,7 @@ export function useFavoritesSync(
         )
             void sync();
     };
-    const links = data.sources
-        .map((s) => `${s.id}:${s.libraryId ?? ''}`)
-        .join('|');
+    const links = favoriteSourceLinks(data.sources);
     useEffect(() => {
         if (!ready || data.favoritesMode !== 'shared') return;
         refresh.current();
@@ -311,4 +311,8 @@ export function useFavoritesSync(
         uploadLocal,
         sync: () => sync(true),
     };
+}
+
+function favoriteSourceLinks(sources: Source[]) {
+    return sources.map((s) => `${s.id}:${s.libraryId ?? ''}`).join('|');
 }
