@@ -57,6 +57,16 @@ function activityStatus(failed: boolean, count: number) {
           : 'No linked Xtream sources';
 }
 
+function useActivityReadBusy() {
+    const [busy, setBusyState] = useState(false);
+    const reading = useRef(false);
+    const setBusy = (value: boolean) => {
+        reading.current = value;
+        setBusyState(value);
+    };
+    return { busy, reading, setBusy };
+}
+
 /** Remote activity is view-owned and opt-in. It is never fed to repository updates. */
 export function useServerActivity(
     user: ReturnType<typeof useUserData>,
@@ -79,12 +89,7 @@ export function useServerActivity(
         clear,
         replacePreview,
     } = useActivitySnapshot(user);
-    const [busy, setBusyState] = useState(false);
-    const reading = useRef(false);
-    const setBusy = (value: boolean) => {
-        reading.current = value;
-        setBusyState(value);
-    };
+    const { busy, reading, setBusy } = useActivityReadBusy();
     const [status, setStatus] = useState('');
     const [error, setError] = useState('');
     const lane = useRef(new LatestRequest());
