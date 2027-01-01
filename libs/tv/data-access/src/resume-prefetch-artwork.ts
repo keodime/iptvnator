@@ -7,7 +7,7 @@ import {
     safeCataloguePoster,
 } from './catalogue-artwork';
 import type { ServerCatalogueLibrary } from './server-catalogue-library';
-import { validPage } from './server-catalog-provider';
+import { validPage } from './server-catalog-page';
 
 type WarmClient = Pick<
     ServerCatalogueLibrary,
