@@ -153,6 +153,8 @@ export function useServerActivity(
     );
 
     const enabled = activityReadEnabled(user.data);
+    const [artworkReadyFor, settleInitialResumeArtwork] =
+        useState<ActivitySnapshot>();
     const initialResumeReady = useInitialResumeGate(
         user.storageReady &&
             enabled &&
@@ -160,7 +162,11 @@ export function useServerActivity(
             user.data.sources.some(
                 (source) => source.libraryId && source.provider === 'xtream'
             ),
-        fullSettled || (previewSettled && !prefetchedArtworkPending.size),
+        fullSettled ||
+            (previewSettled &&
+                snapshot !== undefined &&
+                artworkReadyFor === snapshot &&
+                !prefetchedArtworkPending.size),
         user.viewSignal
     );
     useActivityRefresh(
@@ -190,6 +196,8 @@ export function useServerActivity(
         previewResumes,
         moreResumes,
         initialResumeReady,
+        artworkGateSnapshot: snapshot,
+        settleInitialResumeArtwork,
         prefetchedArtwork,
         prefetchedArtworkPending,
         resolvePreview,
