@@ -1075,6 +1075,16 @@ The library-read rollback setting disables the compact lane and restores eager
 episode resolution. Server versions without the capability retain full activity
 sync. This is not pre-profile fetching or a persistent cache.
 
+Concurrent native reads can also share outstanding (never completed) public
+instance and exact linked-source preflights when callers opt in. The in-flight
+key includes the typed backend, instance, credentials and timeout. Each waiter
+retains its own cancellation; no result is reused after completion, and
+authenticated personal reads, writes or postconditions never join this lane.
+Native profile selection relies on the native service's existing fresh identity
+and profile-capability check rather than a duplicate public GET. Browser and
+rollback paths retain their original explicit verification. Every protected
+operation retains the same owner/source/scope fences.
+
 ## Optional shared favorites
 
 Library settings can opt into the existing `favorites-v1` API for the selected
